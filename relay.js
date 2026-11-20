@@ -1,11 +1,17 @@
-/* Muffin Time relay: a tiny stand-in for a shared "room", carried over a public MQTT relay.
+/* Muffin Time relay: a tiny stand-in for a shared "room", carried over public MQTT relays.
    Each phone keeps one retained message (its presence) at  <ns>/<table>/p/<phoneId>.
    Everyone subscribes to the table, so every phone sees every other phone's presence.
-   The relay clears a phone's message when it disconnects (MQTT last will). */
+   The relay clears a phone's message when it disconnects (MQTT last will).
+
+   Every phone joins BOTH relays at once and sends each message to both. A message counts
+   from whichever relay delivers it first; the slower copy is dropped by its sequence number.
+   A phone that can't reach one relay still meets the table on the other.
+   Measured from Amman: HiveMQ relays a message in ~0.07s but sometimes refuses new
+   connections; EMQX connects reliably but takes 0.5-3s per message. */
 (function () {
   'use strict';
   var NS = 'muffintime-q7r2';
-  var BROKERS = ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'];
+  var BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
   try {
     var q = new URLSearchParams(location.search).get('relay');
     if (q && /^wss?:\/\//.test(q)) BROKERS = [q];
@@ -29,12 +35,12 @@
     return new Promise(function (resolve) {
       if (!window.mqtt || !window.mqtt.connect) { resolve(null); return; }
       var myId = 'p' + rid() + rid();
-      var client = null, connected = false, brokerIdx = 0, everConnected = false;
+      var links = [];            // one per relay: { client, up }
+      var connected = false, resolved = false, seq = 0;
       var peers = new Map();
       var mine = {};
       var peerHs = [], connHs = [];
       var pubTimer = null, hbTimer = null, pruneTimer = null, giveUpTimer = null;
-      var resolved = false;
 
       function topicFor(id) { return NS + '/' + code + '/p/' + id; }
       function snapshot() {
@@ -50,65 +56,85 @@
         if (emitQueued) return; emitQueued = true;
         setTimeout(function () { emitQueued = false; var s = snapshot(); peerHs.forEach(function (h) { try { h({ peers: s, joined: [], left: [], updated: [] }); } catch (e) {} }); }, 0);
       }
-      function setConn(c) { connected = c; connHs.forEach(function (h) { try { h(c); } catch (e) {} }); }
-      function send() {
-        if (!client || !connected) return;
-        client.publish(topicFor(myId), JSON.stringify({ p: mine, hb: Date.now() }), { retain: true, qos: 0 });
+      function refreshConn() {
+        var c = links.some(function (l) { return l.up; });
+        if (c === connected) return;
+        connected = c; connHs.forEach(function (h) { try { h(c); } catch (e) {} });
       }
-      function schedule() { if (pubTimer) return; pubTimer = setTimeout(function () { pubTimer = null; send(); }, 70); }
+      function send() {
+        if (!connected) return;
+        seq++;
+        var payload = JSON.stringify({ p: mine, hb: Date.now(), q: seq });
+        links.forEach(function (l) { if (l.up) { try { l.client.publish(topicFor(myId), payload, { retain: true, qos: 0 }); } catch (e) {} } });
+      }
+      function schedule() { if (pubTimer) return; pubTimer = setTimeout(function () { pubTimer = null; send(); }, 30); }
 
-      function onMessage(topic, buf, packet) {
+      function onMessage(idx, topic, buf, packet) {
         var id = topic.slice(topic.lastIndexOf('/') + 1);
         if (id === myId) return;
-        if (!buf || !buf.length) { if (peers.delete(id)) emitPeers(); return; }
+        var ex = peers.get(id);
+        if (!buf || !buf.length) {
+          // that phone left this relay; it's gone once it has left every relay we saw it on
+          if (ex) { ex.via[idx] = false; if (!ex.via.some(Boolean)) { peers.delete(id); emitPeers(); } }
+          return;
+        }
         var msg; try { msg = JSON.parse(String(buf)); } catch (e) { return; }
         if (!msg || typeof msg !== 'object' || !msg.p || typeof msg.p !== 'object') return;
         if (packet && packet.retain && typeof msg.hb === 'number' && Date.now() - msg.hb > 60000) return; // stale leftover
-        var raw = JSON.stringify(msg.p);
-        var ex = peers.get(id);
         var now = Date.now();
-        if (ex && ex.raw === raw) { ex.lastSeen = now; return; }
-        peers.set(id, { peer: id, presence: Object.freeze(msg.p), raw: raw, updatedAt: now, lastSeen: now });
+        var mq = typeof msg.q === 'number' ? msg.q : null;
+        if (ex && mq !== null && ex.q !== null && mq <= ex.q) { ex.via[idx] = true; ex.lastSeen = now; return; } // slower copy
+        var raw = JSON.stringify(msg.p);
+        if (ex) {
+          ex.q = mq; ex.via[idx] = true; ex.lastSeen = now;
+          if (ex.raw === raw) return;
+          ex.presence = Object.freeze(msg.p); ex.raw = raw; ex.updatedAt = now;
+        } else {
+          var via = []; via[idx] = true;
+          peers.set(id, { peer: id, presence: Object.freeze(msg.p), raw: raw, updatedAt: now, lastSeen: now, q: mq, via: via });
+        }
         emitPeers();
       }
 
-      function connect() {
-        var url = BROKERS[brokerIdx];
-        client = window.mqtt.connect(url, {
+      function connect(idx) {
+        var l = links[idx] || (links[idx] = { client: null, up: false });
+        var c = window.mqtt.connect(BROKERS[idx], {
           clientId: 'mt_' + myId, clean: true, keepalive: 20, connectTimeout: 6000, reconnectPeriod: 2000,
           will: { topic: topicFor(myId), payload: '', retain: true, qos: 0 }
         });
-        client.on('connect', function () {
-          everConnected = true; clearTimeout(giveUpTimer);
-          client.subscribe(NS + '/' + code + '/p/+', { qos: 0 }, function () {
-            setConn(true); send();
+        l.client = c; l.up = false; l.log = l.log || [];
+        var t0 = Date.now();
+        function note(s) { l.log.push(((Date.now() - t0) / 1000).toFixed(1) + 's ' + s); if (l.log.length > 12) l.log.shift(); }
+        c.on('connect', function () { note('connected'); });
+        c.on('close', function () { note('closed'); });
+        c.on('error', function (e) { note('error ' + (e && e.message)); });
+        function down() { if (l.client === c && l.up) { l.up = false; refreshConn(); } }
+        c.on('connect', function () {
+          if (l.client !== c) return;
+          c.subscribe(NS + '/' + code + '/p/+', { qos: 0 }, function () {
+            if (l.client !== c) return;
+            l.up = true; refreshConn(); send();
           });
-          if (!resolved) { resolved = true; resolve(api); }
+          if (!resolved) { resolved = true; clearTimeout(giveUpTimer); resolve(api); }
         });
-        client.on('message', onMessage);
-        client.on('close', function () { if (connected) setConn(false); });
-        client.on('offline', function () { if (connected) setConn(false); });
-        client.on('error', function () {});
-        // first relay unreachable: try the next one once
-        giveUpTimer = setTimeout(function () {
-          if (everConnected) return;
-          try { client.end(true); } catch (e) {}
-          brokerIdx++;
-          if (brokerIdx < BROKERS.length) connect();
-          else if (!resolved) { resolved = true; resolve(null); }
-        }, 7000);
+        c.on('message', function (t, b, p) { if (l.client === c) onMessage(idx, t, b, p); });
+        c.on('close', down);
+        c.on('offline', down);
+        c.on('error', function () {});
       }
 
       function setCode(c) {
-        c = cleanCode(c); if (c.length < 4 || c === code || !client) return;
-        try { client.publish(topicFor(myId), '', { retain: true, qos: 0 }); client.unsubscribe(NS + '/' + code + '/p/+'); } catch (e) {}
+        c = cleanCode(c); if (c.length < 4 || c === code || !links.length) return;
+        links.forEach(function (l) { try { if (l.up) l.client.publish(topicFor(myId), '', { retain: true, qos: 0 }); } catch (e) {} });
         code = c;
         try { history.replaceState(null, '', '#' + code); } catch (e) { location.hash = code; }
         peers.clear(); emitPeers();
-        client.options.will = { topic: topicFor(myId), payload: '', retain: true, qos: 0 };
         // the last will is fixed per connection, so reconnect to move it to the new table
-        client.end(true, function () { connect(); });
-        setConn(false);
+        links.forEach(function (l, i) {
+          var old = l.client; l.up = false; l.client = null;
+          try { old.end(true, function () { connect(i); }); } catch (e) { connect(i); }
+        });
+        refreshConn();
       }
 
       var api = Object.freeze({
@@ -123,6 +149,8 @@
         connected: function () { return connected; },
         setCode: setCode
       });
+      // for troubleshooting from the browser console: which relays this phone is on
+      window.relayStatus = function () { return BROKERS.map(function (b, i) { return { relay: b, up: !!(links[i] && links[i].up), log: (links[i] && links[i].log) || [] }; }); };
 
       hbTimer = setInterval(function () { send(); }, 8000);
       pruneTimer = setInterval(function () {
@@ -131,9 +159,16 @@
         if (gone) emitPeers();
       }, 5000);
       window.addEventListener('pagehide', function () {
-        try { if (client && connected) { client.publish(topicFor(myId), '', { retain: true, qos: 0 }); client.end(); } } catch (e) {}
+        links.forEach(function (l) { try { if (l.up) { l.client.publish(topicFor(myId), '', { retain: true, qos: 0 }); l.client.end(); } } catch (e) {} });
       });
-      connect();
+      // no relay reachable at all: run on this device only
+      giveUpTimer = setTimeout(function () {
+        if (resolved) return;
+        resolved = true;
+        links.forEach(function (l) { try { l.client.end(true); } catch (e) {} });
+        resolve(null);
+      }, 12000);
+      for (var i = 0; i < BROKERS.length; i++) connect(i);
     });
   };
 })();

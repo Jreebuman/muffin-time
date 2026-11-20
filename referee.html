@@ -856,17 +856,30 @@ function soundsMine(id, g){
   const p = g.pl.find(x => x.id === id);
   return !p || !!p.nd || !onlineIds().has(id);
 }
+// end-of-turn sounds; returns when the next turn's start sound may begin (seconds)
+function playEnd(h){
+  if (h === 'pull') { playBuf('pull', 0); playBuf('turnend', 0.55); return 1.65; }
+  if (h === 'pass' || h === 'next') { playBuf('turnend', 0); return 1.1; }
+  return 0;
+}
+// The phone that taps "Pulled a card" / "Done" plays its end sounds on the tap itself,
+// without waiting for the host's reply over the relay.
+let early = null; // { tn, startAt }
+function endSoundsNow(h, tn){
+  const d = playEnd(h);
+  early = { tn, startAt: Date.now() + d * 1000 };
+  quietUntil = Math.max(quietUntil, early.startAt);
+}
 // how the last turn ended -> what this device plays as the next one begins
 function transition(end, g){
   const h = end && typeof end === 'object' ? end.h : '';
   const cur = g && g.pl[g.cur];
-  const endMine = soundsMine(end && end.id, g), startMine = soundsMine(cur && cur.id, g);
   let at = 0;
-  if (endMine && h === 'pull') { playBuf('pull', 0); playBuf('turnend', 0.55); at = 1.65; }
-  else if (endMine && (h === 'pass' || h === 'next')) { playBuf('turnend', 0); at = 1.1; }
+  if (early && end && end.tn === early.tn) at = Math.max(0, (early.startAt - Date.now()) / 1000);
+  else if (soundsMine(end && end.id, g)) at = playEnd(h);
   let dur = at;
-  if (startMine) { playBuf('turnstart', at); dur = at + 0.95; }
-  quietUntil = Date.now() + dur * 1000;
+  if (soundsMine(cur && cur.id, g)) { playBuf('turnstart', at); dur = at + 0.95; }
+  quietUntil = Math.max(quietUntil, Date.now() + dur * 1000);
 }
 let sndTn = null, sndSec = null, sirenTn = null, boomTn = null, rrSec = null, fxSeen = null, looked = false;
 function sounds(v){
@@ -1129,6 +1142,7 @@ $('#endBtn').addEventListener('click', () => {
 function endTurn(k){
   const v = view(); if (!v.g) return;
   pendingPass = v.g.tn; $('#doneBtn').disabled = $('#pullBtn').disabled = true;
+  audioInit(); endSoundsNow(k, v.g.tn);
   request(k, { tn: v.g.tn });
 }
 $('#pullBtn').addEventListener('click', () => endTurn('pull'));
