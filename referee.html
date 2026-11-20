@@ -524,7 +524,8 @@ function snapshot(){ hist.push({ g: clone(Object.assign({}, local, { rem: remNow
 function beginTurn(idx, how){
   clearTimeout(autoTimer);
   if (!local.pl.length) return;
-  local.end = { tn: local.tn, h: how || '' };
+  const prev = local.pl[local.cur];
+  local.end = { tn: local.tn, h: how || '', id: prev ? prev.id : '' };
   local.cur = Math.min(Math.max(0, idx), local.pl.length - 1);
   local.tn++; local.skip = 0; local.again = 0; local.stk = [];
   local.rem = local.secs * 1000; endsAt = Date.now() + local.rem;
@@ -846,13 +847,25 @@ function playBuf(k, at){
   o.start(t); o.stop(t + 0.45);
 }
 let quietUntil = 0;
+// A player's own turn sounds play only on their phone. The host's phone covers
+// players with no phone, or whose phone has dropped off. No game = sound test: play all.
+function soundsMine(id, g){
+  if (!g) return true;
+  if (id && id === CID) return true;
+  if (!amHost()) return false;
+  const p = g.pl.find(x => x.id === id);
+  return !p || !!p.nd || !onlineIds().has(id);
+}
 // how the last turn ended -> what this device plays as the next one begins
-function transition(end){
+function transition(end, g){
   const h = end && typeof end === 'object' ? end.h : '';
-  let dur = 0.95;
-  if (h === 'pull') { playBuf('pull', 0); playBuf('turnend', 0.55); playBuf('turnstart', 1.65); dur = 2.6; }
-  else if (h === 'pass' || h === 'next') { playBuf('turnend', 0); playBuf('turnstart', 1.1); dur = 2.05; }
-  else playBuf('turnstart', 0);
+  const cur = g && g.pl[g.cur];
+  const endMine = soundsMine(end && end.id, g), startMine = soundsMine(cur && cur.id, g);
+  let at = 0;
+  if (endMine && h === 'pull') { playBuf('pull', 0); playBuf('turnend', 0.55); at = 1.65; }
+  else if (endMine && (h === 'pass' || h === 'next')) { playBuf('turnend', 0); at = 1.1; }
+  let dur = at;
+  if (startMine) { playBuf('turnstart', at); dur = at + 0.95; }
   quietUntil = Date.now() + dur * 1000;
 }
 let sndTn = null, sndSec = null, sirenTn = null, boomTn = null, rrSec = null, fxSeen = null, looked = false;
@@ -864,7 +877,7 @@ function sounds(v){
   if (fxSeen === null) { fxSeen = fxn; if (g.st === 'up') boomTn = g.tn; }
   else if (fxn !== fxSeen) { fxSeen = fxn; playFx(g.fx.k); }
   if (g.st === 'lobby') { stopSiren(); sndTn = null; return; }
-  if (g.tn !== sndTn) { sndTn = g.tn; sndSec = null; sirenTn = null; stopSiren(); if (!first) transition(g.end); }
+  if (g.tn !== sndTn) { sndTn = g.tn; sndSec = null; sirenTn = null; stopSiren(); if (!first) transition(g.end, g); }
   if (g.st === 'run') {
     rrSec = null;
     const sec = Math.ceil(v.rem / 1000);
