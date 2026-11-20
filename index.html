@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1b1430">
+<title>Muffin Time Timers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Rubik:wght@400;500;700&display=swap">
+<style>
+/* Layout: short intro, two side-by-side cards (one per version), three-step how-to below. */
+:root{
+  --bg:#1b1430; --panel:#261d44; --panel2:#30265a; --line:#463a74;
+  --text:#fbf1dc; --muted:#b4a9d3; --crust:#f5b941; --berry:#ff5e8e; --mint:#62e0b0;
+  --f-display:"Lilita One","Arial Rounded MT Bold","Trebuchet MS",system-ui,sans-serif;
+  --f-body:"Rubik",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--f-body);font-size:16px;line-height:1.5}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--crust);outline-offset:2px}
+.wrap{max-width:980px;margin:0 auto;padding-block:28px 56px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:24px}
+.logo{font-family:var(--f-display);font-size:clamp(40px,9vw,64px);line-height:.95;color:var(--crust);margin:0;text-wrap:balance}
+.lede{font-size:18px;color:var(--muted);margin:8px 0 0;max-width:60ch}
+.cup{height:12px;border-radius:6px;background:repeating-linear-gradient(90deg,var(--berry) 0 12px,#c9466f 12px 24px)}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.card.ref{border-color:var(--berry)}
+.card h2{font-family:var(--f-display);font-weight:400;font-size:30px;margin:0;line-height:1}
+.card .tag{align-self:flex-start;font-size:12px;letter-spacing:.14em;text-transform:uppercase;padding:3px 10px;border-radius:999px;background:var(--panel2);color:var(--muted)}
+.card.ref .tag{background:var(--berry);color:#2b0614}
+.card ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px}
+.card li::marker{color:var(--crust)}
+.card .go{margin-top:auto;display:inline-flex;justify-content:center;text-decoration:none;font-family:var(--f-display);font-size:22px;letter-spacing:.5px;padding:14px 20px;border-radius:12px;background:var(--crust);color:#2a1b00}
+.card.ref .go{background:var(--berry);color:#2b0614}
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;list-style:none;margin:0;padding:0;counter-reset:s}
+.steps li{background:var(--panel);border-radius:14px;padding:16px;counter-increment:s;display:flex;flex-direction:column;gap:6px}
+.steps li::before{content:counter(s);font-family:var(--f-display);font-size:28px;color:var(--crust);line-height:1}
+.label{font-size:12px;text-transform:uppercase;letter-spacing:.14em;color:var(--muted);margin:0}
+.fine{font-size:14px;color:var(--muted);margin:0;max-width:70ch}
+@media (max-width:720px){ .cards,.steps{grid-template-columns:1fr} }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1 class="logo">Muffin Time Timers</h1>
+    <p class="lede">A shared turn clock for your table. Everyone joins on their own phone, the clock and sounds stay in sync, and nobody argues about whose turn it is.</p>
+  </header>
+  <div class="cup" aria-hidden="true"></div>
+
+  <section class="cards">
+    <article class="card">
+      <span class="tag">Simple</span>
+      <h2>Clock</h2>
+      <ul>
+        <li>Turn timer, 25 seconds by default and adjustable</li>
+        <li>Left → Right or Right → Left, with the seating order set by the host</li>
+        <li>Ticking, a siren for the last 5 seconds, and an explosion at zero</li>
+        <li>Turn start and turn end sounds, plus a "Pulled a card" button that ends your turn</li>
+      </ul>
+      <a class="go" href="clock.html">Open the Clock</a>
+    </article>
+    <article class="card ref">
+      <span class="tag">Everything in Clock, plus</span>
+      <h2>Referee</h2>
+      <ul>
+        <li>Counter, Trap and Action buttons that freeze the clock and open a reaction window anyone can answer</li>
+        <li>Reverse, Skip next player, Extra turn and +10 seconds, each logged with who tapped it</li>
+        <li>Card and trap counts for every player, plus a button to call Muffin Time on exactly 10 cards</li>
+        <li>A soundboard that plays on every phone, an undo button for the host, and a log of what happened</li>
+      </ul>
+      <a class="go" href="referee.html">Open the Referee</a>
+    </article>
+  </section>
+
+  <section>
+    <p class="label" style="margin-bottom:10px">How to start a table</p>
+    <ol class="steps">
+      <li><b>One person opens a version and joins first.</b><span class="fine">They become the host and set the order, the direction and the seconds.</span></li>
+      <li><b>Tap "Copy invite link".</b><span class="fine">The link carries your table code. Send it to the group chat.</span></li>
+      <li><b>Everyone opens the link and types a name.</b><span class="fine">Joining turns sound on. Every phone plays the sounds, and each person can mute their own.</span></li>
+    </ol>
+  </section>
+  <p class="fine">Phones stay in sync through a free public relay. Your table code keeps groups apart, but it isn't a password, so don't type anything private into names.</p>
+</main>
+</body>
+</html>
