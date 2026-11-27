@@ -2,7 +2,7 @@
 
 A shared turn clock for Muffin Time game nights. Everyone opens the site on their own phone, joins with a name, and the clock, turn order and sounds stay in sync across the table.
 
-- **Clock** (`clock.html`): turn timer, direction and seating order, ticking, a siren for the last 5 seconds, an explosion at zero, turn start and end sounds, and a "Pulled a card" button.
+- **Clock** (`clock.html`): turn timer, direction and seating order, a siren for the last 5 seconds, an explosion at zero, turn start and end sounds, and a "Pulled a card" button.
 - **Referee** (`referee.html`): everything in Clock, plus a Counter / Trap / Action reaction window, turn-order card effects, card and trap counts, a shared soundboard, undo and an event log.
 
 ## Playing

@@ -624,7 +624,7 @@ function sounds(v){
   if (g.tn !== sndTn) { sndTn = g.tn; sndSec = null; sirenTn = null; stopSiren(); if (!first) transition(g.end, g); }
   if (g.st === 'run') {
     const sec = Math.ceil(v.rem / 1000);
-    if (sec !== sndSec) { if (sec > 5 && Date.now() >= quietUntil) tick(sec % 2 === 0); sndSec = sec; }
+    sndSec = sec; // no ticking during a turn; only the siren for the last 5 seconds
     if (v.rem <= 5000 && v.rem > 0 && sirenTn !== g.tn) { sirenTn = g.tn; playSiren(Math.max(0, (5000 - v.rem) / 1000)); }
   } else {
     stopSiren();
@@ -788,7 +788,6 @@ $('#renameBtn').addEventListener('click', () => { me.joined = false; $('#nameInp
 $('#muteBtn').addEventListener('click', () => { audioInit(); setMute(!S.muted); });
 $('#testBtn').addEventListener('click', () => {
   audioInit();
-  tick(true); setTimeout(() => tick(false), 500);
   setTimeout(() => playSiren(0), 1100);
   setTimeout(() => { stopSiren(); boom(); }, 3600);
   setTimeout(() => transition({ h: 'pull' }), 6600);
